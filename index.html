@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GvG5 Report</title>
+<title>GvG Report</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -52,6 +52,10 @@ button, select { font: inherit; color: inherit; }
 .top .meta { margin: 2px 0 0; font-size: 13px; color: var(--ink-2); }
 .top .sp { flex: 1; }
 .iconbtn { width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; color: var(--ink-2); display: grid; place-items: center; flex: none; }
+.seasons { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); }
+.seasons button { border: 0; background: none; padding: 6px 14px; border-radius: 9px; cursor: pointer; color: var(--ink-2); font-weight: 600; font-size: 13px; letter-spacing: .02em; }
+.seasons button.on { background: var(--ink); color: var(--surface); }
+.seasons button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .iconbtn:hover { color: var(--ink); background: var(--surface-2); }
 
 /* Navigation and filters, one calm row */
@@ -116,7 +120,7 @@ footer.wrap { padding-bottom: 36px; font-size: 12px; color: var(--muted); }
 }
 @media (max-width: 640px) {
   .wrap, main, footer { padding-left: 16px; padding-right: 16px; }
-  .top .wrap { padding-top: 16px; padding-bottom: 14px; } .top h1 { font-size: 18px; } .top .meta { font-size: 12px; } .mark { display: none; }
+  .top .wrap { padding-top: 16px; padding-bottom: 14px; flex-wrap: wrap; row-gap: 10px; } .top h1 { font-size: 18px; } .top .meta { font-size: 12px; } .mark { display: none; }
   .bar { position: static; }
   .kpi { grid-column: span 6; padding: 14px 16px; } .kpi b { font-size: 24px; } .card.w3 { grid-column: span 12; }
   .card { padding: 16px 14px 10px; border-radius: 14px; }
@@ -131,6 +135,7 @@ footer.wrap { padding-bottom: 36px; font-size: 12px; color: var(--muted); }
   <div class="mark">GvG</div>
   <div><p class="eyebrow">Post-event report</p><h1 id="title">GvG5</h1><p class="meta" id="subtitle"></p></div>
   <div class="sp"></div>
+  <div class="seasons" id="seasons" role="group" aria-label="Gym Battle"></div>
   <button type="button" class="iconbtn" id="theme" aria-label="Switch between light and dark" title="Light / dark"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
 </div></header>
 <div class="bar"><div class="wrap">

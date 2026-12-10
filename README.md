@@ -1,6 +1,6 @@
 # GvG Report
 
-Post-event report for **Pasio Gym Battle No. 5**, with a comparison against No. 4: points, ticket use against the round-by-round plan, type squads, pace and members.
+Post-event reports for **Pasio Gym Battle No. 5** and **No. 4**, and a page comparing the two: points, ticket use (against the round-by-round plan for No. 5), type squads, pace and members. Switch between them at the top right.
 
 Live: https://kietto03.github.io/gvg-report/
 

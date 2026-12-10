@@ -1,8 +1,8 @@
-/* GvG5 post-event report — five pages over one data set (data.js), one row of filters scoping them all.
-   Every chart has a table view ("Table"), so no value is reachable only by hovering. */
+/* Gym Battle post-event reports — one report per Gym Battle (GvG5, GvG4), the same pages over each, one row of filters
+   scoping them all, and a page comparing the two. Every chart has a table view ("Table"), so no value is reachable only
+   by hovering. */
 (() => {
 const D = window.GVG;
-const S = D.season, P = D.plan;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => Math.round(n).toLocaleString('en-US');
@@ -15,26 +15,21 @@ const day = iso => new Date(iso).toLocaleDateString('en-GB', { timeZone: TZ, day
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const SERIES = () => [1, 2, 3, 4, 5, 6, 7, 8].map(i => css(`--s${i}`));
 const narrow = () => innerWidth < 640;   // phones: long category axes thin out their labels
-const T0 = Date.parse(S.start), T1 = Date.parse(S.end), H = 3600e3;
-
-// ── The model ──
-const ROUNDS = P.rounds.length;                                   // 16: Round 1-3, EX 1-13
-const roundLabel = r => P.rounds[r - 1] || `R${r}`;
-const capOf = r => S.circuits[Math.min(r, S.circuits.length) - 1].pts;
-const STD = new Set(P.standardTypes);
-const LEADERS = S.leaders.map((l, i) => ({ name: l.name, type: (l.weakness || [])[0], group: STD.has((l.weakness || [])[0]) ? 'Standard' : 'Hard', slot: i }));
-const leaderOf = n => LEADERS.find(l => l.name === n);
-const planFor = (leader, r) => (leader.group === 'Standard' ? P.standard : P.hard)[r - 1] || 0;
-const FULL = Array.from({ length: ROUNDS }, (_, i) => capOf(i + 1)).reduce((a, b) => a + b, 0);   // points to clear EX 13 on one stage
-const MEMBERS = D.members.filter(m => !m.banned);
-const memberOf = id => D.members.find(m => m.id === id);
-const SQUADS = [...new Set(MEMBERS.map(m => m.main).filter(Boolean))].sort((a, b) => LEADERS.findIndex(l => l.type === a) - LEADERS.findIndex(l => l.type === b));
+const H = 3600e3;
+const ROUND_LABELS = ['Round 1', 'Round 2', 'Round 3', ...Array.from({ length: 13 }, (_, i) => `EX ${i + 1}`)];
+const ROUNDS = ROUND_LABELS.length;                                // 16: Round 1-3, EX 1-13
+const roundLabel = r => ROUND_LABELS[r - 1] || `R${r}`;
 const KINDS = ['On own type', 'Reinforcement', 'Off-plan support'];
-const kindOf = r => { const t = leaderOf(r.leader)?.type; return !r.main || !t ? 'Unclassified' : r.main === t ? KINDS[0] : r.rein === t ? KINDS[1] : KINDS[2]; };
-const RUNS = D.runs.map(r => ({ ...r, t: Date.parse(r.at), L: leaderOf(r.leader), kind: kindOf(r), squad: memberOf(r.uid)?.main || '—' })).sort((a, b) => a.t - b.t || a.id - b.id);
+const norm = n => String(n || '').trim().toLowerCase();
+
+// ── The model of the Gym Battle in view (set by useSeason) ──
+let G, S, P, T0, T1, STD, LEADERS, FULL, MEMBERS, SQUADS, RUNS, ALL, ROLES_AT_RUN;
+const capOf = r => S.circuits[Math.min(r, S.circuits.length) - 1].pts;
+const leaderOf = n => LEADERS.find(l => l.name === n);
+const planFor = (leader, r) => (P ? (leader.group === 'Standard' ? P.standard : P.hard)[r - 1] || 0 : 0);
+const memberOf = id => G.members.find(m => m.id === id);
 // Tickets handed out to one member by an instant: day 1, then a few each day, up to the cap
 const allowance = t => (t < T0 ? 0 : Math.min(S.cap, S.day1 + S.daily * Math.floor((t - T0) / (24 * H))));
-
 // When each (stage, round) was cleared: the run that filled its points
 function clears(list) {
   const got = new Map(), when = new Map();
@@ -45,10 +40,23 @@ function clears(list) {
   }
   return { got, when };
 }
-const ALL = clears(RUNS);
+function useSeason(key) {
+  G = D.seasons.find(x => x.key === key) || D.seasons[0];
+  S = G.season; P = G.plan; T0 = Date.parse(S.start); T1 = Date.parse(S.end);
+  STD = new Set(P?.standardTypes || []);
+  LEADERS = S.leaders.map((l, i) => ({ name: l.name, type: (l.weakness || [])[0], group: P ? (STD.has((l.weakness || [])[0]) ? 'Standard' : 'Hard') : '', slot: i }));
+  FULL = Array.from({ length: ROUNDS }, (_, i) => capOf(i + 1)).reduce((a, b) => a + b, 0);   // points to clear EX 13 on one stage
+  MEMBERS = G.members.filter(m => !m.banned);
+  SQUADS = [...new Set(MEMBERS.map(m => m.main).filter(Boolean))].sort((a, b) => ((LEADERS.findIndex(l => l.type === a) + 99) % 99) - ((LEADERS.findIndex(l => l.type === b) + 99) % 99) || a.localeCompare(b));
+  // the main type when the run was logged; a Gym Battle from before battle roles has only the roles set afterwards
+  ROLES_AT_RUN = G.runs.some(r => r.main);
+  const kindOf = r => { const t = leaderOf(r.leader)?.type, m = memberOf(r.uid), main = ROLES_AT_RUN ? r.main : m?.main, rein = ROLES_AT_RUN ? r.rein : m?.rein;
+    return !main || !t ? 'Unclassified' : main === t ? KINDS[0] : rein === t ? KINDS[1] : KINDS[2]; };
+  RUNS = G.runs.map(r => ({ ...r, t: Math.min(Date.parse(r.at), T1), L: leaderOf(r.leader), kind: kindOf(r), squad: memberOf(r.uid)?.main || '—' })).sort((a, b) => a.t - b.t || a.id - b.id);
+  ALL = clears(RUNS);
+}
 
-// ── The previous Gym Battle, for the comparison page ──
-function short4() { const m = /No\. (\d+)/.exec(D.prev?.season.name || ''); return m ? `GvG${m[1]}` : 'last time'; }
+// ── Both Gym Battles, for the comparison page (oldest first) ──
 function seasonModel(src) {
   const s = src.season, t0 = Date.parse(s.start), t1 = Date.parse(s.end);
   const runs = src.runs.map(r => ({ ...r, t: Math.min(Date.parse(r.at), t1) })).sort((a, b) => a.t - b.t || a.id - b.id);
@@ -56,23 +64,29 @@ function seasonModel(src) {
   const got = new Map(), when = new Map();
   for (const r of runs) { const k = `${r.leader}|${r.round}`, v = (got.get(k) || 0) + r.score; got.set(k, v); if (v >= cap(r.round) && !when.has(k)) when.set(k, r.t); }
   const roundAt = n => { const ts = s.leaders.map(l => when.get(`${l.name}|${n}`)); return ts.every(Boolean) ? Math.max(...ts) : null; };
-  return { s, t0, t1, runs, pts: runs.reduce((a, r) => a + r.score, 0), tk: runs.reduce((a, r) => a + r.tickets, 0), roundAt, logged: runs.some(r => r.logged) };
+  return { label: src.label, s, t0, t1, runs, pts: runs.reduce((a, r) => a + r.score, 0), tk: runs.reduce((a, r) => a + r.tickets, 0), roundAt, logged: runs.some(r => r.logged) };
 }
-const NOW = seasonModel(D), PREV = D.prev ? seasonModel(D.prev) : null;
-const norm = n => String(n || '').trim().toLowerCase();
+const BY_AGE = [...D.seasons].sort((a, b) => Date.parse(a.season.start) - Date.parse(b.season.start));
+const PREV = BY_AGE.length > 1 ? seasonModel(BY_AGE.at(-2)) : null, NOW = seasonModel(BY_AGE.at(-1));
 
-// ── Filters ──
+// ── Pages, the Gym Battle in view and the filters; the address is "#overview" (newest) or "#gvg4-overview" ──
 const F = { group: '', leader: '', squad: '', member: '' };
-const PAGES = [
+const PAGES = () => [
   ['overview', 'Overview', 'Where the gym finished, and how the points and tickets built up over the week.'],
-  ['plan', 'Plan vs actual', 'How closely the tickets spent on each stage and round followed the ticket plan for a full EX 13 clear.'],
+  ...(P ? [['plan', 'Plan vs actual', 'How closely the tickets spent on each stage and round followed the ticket plan for a full EX 13 clear.']] : []),
   ['squads', 'Type squads', 'Where each core squad (members sharing a main type) spent its tickets, and how well.'],
   ['pace', 'Pace', 'How fast each stage moved through the rounds, day by day and hour by hour.'],
   ['members', 'Members', 'Points, tickets and efficiency for every member.'],
-  ...(D.prev ? [['compare', `vs ${short4()}`, `${D.prev.season.name} against ${S.name}: the same ticket budget and the same round thresholds, so the two weeks compare like for like.`]] : []),
+  ...(PREV ? [['compare', `${PREV.label} vs ${NOW.label}`, `${PREV.s.name} against ${NOW.s.name}: the same ticket budget and the same round thresholds, so the two weeks compare like for like.`]] : []),
 ];
-let page = location.hash.slice(1) || 'overview';
-if (!PAGES.some(p => p[0] === page)) page = 'overview';
+const NEWEST = BY_AGE.at(-1).key;
+let page = 'overview';
+function fromHash() {
+  const m = /^(?:(gvg\d+)-)?([a-z]+)$/.exec(location.hash.slice(1)) || [];
+  useSeason(m[1] && D.seasons.some(x => x.key === m[1]) ? m[1] : NEWEST);
+  page = PAGES().some(p => p[0] === m[2]) ? m[2] : 'overview';
+}
+const hashOf = () => (G.key === NEWEST ? `#${page}` : `#${G.key}-${page}`);
 const inStage = l => (!F.group || l.group === F.group) && (!F.leader || l.name === F.leader);
 const filtered = () => RUNS.filter(r => inStage(r.L) && (!F.squad || r.squad === F.squad) && (!F.member || r.uid === F.member));
 const stages = () => LEADERS.filter(inStage);
@@ -82,7 +96,7 @@ const peopleFiltered = () => !!(F.squad || F.member);
 function filtersHtml() {
   const sel = (k, label, list) => `<select data-f="${k}" aria-label="${label}" class="${F[k] ? 'set' : ''}">${list.map(([v, l]) => `<option value="${esc(v)}" ${v === F[k] ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   const any = Object.values(F).some(Boolean);
-  return sel('group', 'Stage group', [['', 'All stage groups'], ['Standard', 'Standard stages'], ['Hard', 'Hard stages']])
+  return (P ? sel('group', 'Stage group', [['', 'All stage groups'], ['Standard', 'Standard stages'], ['Hard', 'Hard stages']]) : '')
     + sel('leader', 'Stage', [['', 'All stages'], ...LEADERS.filter(l => !F.group || l.group === F.group).map(l => [l.name, `${l.name} · ${l.type}`])])
     + sel('squad', 'Squad', [['', 'All squads'], ...SQUADS.map(s => [s, `${s} squad (${MEMBERS.filter(m => m.main === s).length})`])])
     + sel('member', 'Member', [['', 'All members'], ...MEMBERS.filter(m => !F.squad || m.main === F.squad).sort((a, b) => a.name.localeCompare(b.name)).map(m => [m.id, m.name])])
@@ -119,6 +133,7 @@ const kpi = (label, value, note, meter) => ({ html: `<div class="kpi"><small>${l
 // ═════════ Overview ═════════
 function overview() {
   const R = filtered(), out = [];
+  if (RUNS.some(r => r.logged)) out.push({ html: `<p class="note">${esc(S.name)} kept no battle times: each run is placed at the time it was logged, usually within minutes of the battle.</p>` });
   const pts = R.reduce((a, r) => a + r.score, 0), tk = R.reduce((a, r) => a + r.tickets, 0);
   const whole = !F.group && !F.leader && !peopleFiltered();
   const granted = Math.min(S.gymCap, people().length * S.cap);
@@ -126,7 +141,8 @@ function overview() {
   const cleared13 = st.filter(l => ALL.when.has(`${l.name}|${ROUNDS}`)).length;
   const lastRound = Math.max(0, ...R.map(r => r.round));
   const gymPts = RUNS.reduce((a, r) => a + r.score, 0), gymTk = RUNS.reduce((a, r) => a + r.tickets, 0);
-  out.push(kpi('Total points', fmtK(pts), whole ? `${pct(pts, S.target)} of the ${fmtK(S.target)} target` : `${pct(pts, gymPts)} of the gym's points`, whole ? pts / S.target * 100 : null));
+  const goal = whole && S.target;
+  out.push(kpi('Total points', fmtK(pts), goal ? `${pct(pts, S.target)} of the ${fmtK(S.target)} target` : whole ? 'no target was set' : `${pct(pts, gymPts)} of the gym's points`, goal ? pts / S.target * 100 : null));
   out.push(kpi('Tickets used', fmt(tk), !F.group && !F.leader ? `of ${fmt(granted)} handed out` : `${pct(tk, gymTk)} of the gym's tickets`, !F.group && !F.leader ? tk / granted * 100 : null));
   out.push(kpi('Points per ticket', fmtK(tk ? pts / tk : 0), 'average over every run'));
   out.push(kpi('Runs', fmt(R.length), `by ${fmt(new Set(R.map(r => r.uid)).size)} members`));
@@ -134,12 +150,12 @@ function overview() {
   out.push(kpi('Full EX 13 clears', `${cleared13} / ${st.length}`, `stages that reached ${fmtK(FULL)}`));
 
   let acc = 0; const cum = R.map(r => [r.t, (acc += r.score)]);
-  out.push(card({ id: 'cum', w: 8, title: 'Points over time', sub: whole ? `Cumulative points; the line marks the ${fmt(S.target)} target` : 'Cumulative points for the current filters',
+  out.push(card({ id: 'cum', w: 8, title: 'Points over time', sub: goal ? `Cumulative points; the line marks the ${fmt(S.target)} target` : whole ? 'Cumulative points' : 'Cumulative points for the current filters',
     option: merge(base(), { legend: { show: false }, grid: { top: 24 }, tooltip: { trigger: 'axis', formatter: p => `${ttHead(dt(p[0].value[0]))}${ttRow(css('--s1'), 'points so far', fmt(p[0].value[1]))}` },
       xAxis: axis({ type: 'time', min: T0, max: T1, splitLine: { show: false } }), yAxis: axis({ type: 'value', axisLabel: { color: css('--muted'), formatter: fmtK } }),
       series: [{ type: 'line', step: 'end', showSymbol: false, lineStyle: { width: 2, color: css('--s1') }, itemStyle: { color: css('--s1') },
         areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: css('--s1') + '2e' }, { offset: 1, color: css('--s1') + '00' }] } }, data: cum,
-        markLine: whole ? { symbol: 'none', label: { formatter: 'Target', position: 'insideEndTop', color: css('--ink-2') }, lineStyle: { color: css('--muted'), type: 'solid', width: 1 }, data: [{ yAxis: S.target }] } : undefined }] }),
+        markLine: goal ? { symbol: 'none', label: { formatter: 'Target', position: 'insideEndTop', color: css('--ink-2') }, lineStyle: { color: css('--muted'), type: 'solid', width: 1 }, data: [{ yAxis: S.target }] } : undefined }] }),
     table: { cols: [{ label: 'Time' }, { label: 'Member' }, { label: 'Stage' }, { label: 'Round' }, { label: 'Points', n: 1, f: fmt }, { label: 'Cumulative', n: 1, f: fmt }],
       rows: R.map((r, i) => [dt(r.at), r.name, r.leader, roundLabel(r.round), r.score, cum[i][1]]) } }));
 
@@ -192,7 +208,7 @@ function planPage() {
     sub: 'Each cell reads actual / planned tickets. Red: more tickets than planned · blue: fewer · grey: on plan.',
     option: merge(base(), { legend: { show: false }, grid: { top: 6, bottom: 52 },
       tooltip: { trigger: 'item', formatter: p => { const [x, y, d, a, pl] = p.value, l = st[y]; return `${ttHead(`${esc(l.name)} · ${esc(l.type)} · ${roundLabel(x + 1)}`)}${ttRow(css('--s1'), 'actual', a + ' tickets')}${ttRow(css('--muted'), 'planned', pl + ' tickets')}${ttRow(d > 0 ? css('--div-pos') : css('--div-neg'), 'difference', sign(d))}`; } },
-      xAxis: axis({ type: 'category', data: P.rounds.map(r => r.replace('Round ', 'R')), axisLine: { show: false }, axisLabel: { color: css('--muted'), interval: 0 } }),
+      xAxis: axis({ type: 'category', data: ROUND_LABELS.map(r => r.replace('Round ', 'R')), axisLine: { show: false }, axisLabel: { color: css('--muted'), interval: 0 } }),
       yAxis: axis({ type: 'category', inverse: true, data: st.map(l => `${l.name} · ${l.type}`), axisLine: { show: false }, splitLine: { show: false } }),
       visualMap: { type: 'continuous', min: -maxDev, max: maxDev, dimension: 2, calculable: false, orient: 'horizontal', left: 'center', bottom: 0, itemWidth: 8, itemHeight: 200,
         text: ['More than planned', 'Fewer than planned'], textGap: 10, textStyle: { color: css('--ink-2') }, inRange: { color: [css('--div-neg'), css('--div-mid'), css('--div-pos')] } },
@@ -256,6 +272,7 @@ function insights(st, perRound, perStage, cumP, cumA) {
 // ═════════ Type squads ═════════
 function squadsPage() {
   const R = filtered(), out = [];
+  if (!ROLES_AT_RUN) { const none = MEMBERS.filter(m => !m.main && RUNS.some(r => r.uid === m.id)); out.push({ html: `<p class="note">${esc(S.name)} ran before battle roles existed. Squads here use the main types set for it afterwards${none.length ? `; ${none.length} members who played have none and are left out (${esc(none.map(m => m.name).join(', '))})` : ''}.</p>` }); }
   const sq = SQUADS.filter(s => !F.squad || s === F.squad);
   const colorK = [css('--s1'), css('--s2'), css('--s3')];
   const tk = (s, k) => R.filter(r => r.squad === s && r.kind === k).reduce((a, r) => a + r.tickets, 0);
@@ -287,6 +304,7 @@ function squadsPage() {
 // ═════════ Pace ═════════
 function pacePage() {
   const R = filtered(), out = [], st = stages();
+  if (RUNS.some(r => r.logged)) out.push({ html: `<p class="note">${esc(S.name)} kept no battle times: each run is placed at the time it was logged, so the hours below are when members logged.</p>` });
   const col = SERIES();
   out.push(card({ id: 'lp', w: 12, h: 'tall', wide: true, title: 'Points by stage over time', sub: `One line per stage; the top line marks a full ${roundLabel(ROUNDS)} clear (${fmtK(FULL)})`,
     option: merge(base(), { legend: { top: 0, type: 'scroll' }, grid: { top: 44 },
@@ -297,7 +315,7 @@ function pacePage() {
           emphasis: { focus: 'series', lineStyle: { width: 2.5 } },
           endLabel: { show: st.length <= 4, color: css('--ink-2'), formatter: '{a}' },
           markLine: l === st[0] ? { symbol: 'none', label: { show: false }, lineStyle: { color: css('--muted'), type: 'solid', width: 1 }, data: [{ yAxis: FULL }] } : undefined }; }) }),
-    table: { cols: [{ label: 'Stage' }, ...P.rounds.map(r => ({ label: `${r} cleared` }))], rows: st.map(l => [l.name, ...Array.from({ length: ROUNDS }, (_, i) => { const w = ALL.when.get(`${l.name}|${i + 1}`); return w ? dt(new Date(w).toISOString()) : '—'; })]) } }));
+    table: { cols: [{ label: 'Stage' }, ...ROUND_LABELS.map(r => ({ label: `${r} cleared` }))], rows: st.map(l => [l.name, ...Array.from({ length: ROUNDS }, (_, i) => { const w = ALL.when.get(`${l.name}|${i + 1}`); return w ? dt(new Date(w).toISOString()) : '—'; })]) } }));
 
   const days = Math.ceil((T1 - T0) / (24 * H));
   const dayOf = t => Math.min(days - 1, Math.floor((t - T0) / (24 * H)));
@@ -348,7 +366,7 @@ function membersPage() {
 
 // ═════════ vs the previous Gym Battle ═════════
 function comparePage() {
-  const A = PREV, B = NOW, out = [], a4 = short4(), b5 = 'GvG5';
+  const A = PREV, B = NOW, out = [], a4 = PREV.label, b5 = NOW.label;
   const cA = css('--s2'), cB = css('--s1');
   out.push({ html: `<p class="note">Both Gym Battles had ${fmt(B.s.gymCap)} tickets and the same points per round, so totals compare directly. The filters do not apply on this page, since the two had different Gym Leaders.${A.logged ? ` ${esc(A.s.name)} kept no battle times: its runs are placed at the time they were logged, usually within minutes.` : ''}</p>` });
   const furthest = M => Math.max(...M.runs.map(r => r.round));
@@ -425,23 +443,34 @@ function comparePage() {
 }
 
 // ── Render ──
+// The header, the season switch, the page tabs and the filters follow the Gym Battle in view
+function chrome() {
+  const target = S.target ? ` · ${fmt(S.target)}-point target` : '';
+  $('#title').textContent = S.name;
+  $('#subtitle').textContent = `${day(S.start)} – ${day(S.end)} · ${new Set(RUNS.map(r => r.uid)).size} members played${target} · ${S.gymCap} tickets`;
+  $('#seasons').innerHTML = BY_AGE.slice().reverse().map(x => `<button type="button" data-season="${x.key}" class="${x.key === G.key ? 'on' : ''}" aria-pressed="${x.key === G.key}">${x.label}</button>`).join('');
+  $('#pages').innerHTML = PAGES().map(([k, l]) => `<button type="button" data-page="${k}">${esc(l)}</button>`).join('');
+  $('#slicers').innerHTML = filtersHtml();
+  $('#foot').textContent = `Data exported ${dt(D.exportedAt)} from the gym's database (read-only).${P ? ` Ticket plan: ${P.title}.` : ''} Times in ${TZ}. The colours are a colour-blind-checked palette; every chart has a Table view.`;
+  document.title = `${G.label} Report`;
+}
 function render() {
   document.querySelectorAll('[data-page]').forEach(b => { b.classList.toggle('on', b.dataset.page === page); b.setAttribute('aria-current', b.dataset.page === page ? 'page' : 'false'); });
   charts.splice(0).forEach(c => c.dispose());
   const items = ({ overview, plan: planPage, squads: squadsPage, pace: pacePage, members: membersPage, compare: comparePage })[page]();
-  const [, title, about] = PAGES.find(p => p[0] === page);
+  const [, title, about] = PAGES().find(p => p[0] === page);
   const parts = [F.group && `${F.group} stages`, F.leader && F.leader, F.squad && `${F.squad} squad`, F.member && memberOf(F.member)?.name].filter(Boolean);
-  $('#main').innerHTML = `<div class="pagehead"><h2>${title}</h2><p>${about}</p><span class="scope">${parts.length ? `Filtered: ${esc(parts.join(' · '))} · ${filtered().length} runs` : `All ${RUNS.length} runs`}</span></div>
+  const scope = page === 'compare' ? `${PREV.runs.length} + ${NOW.runs.length} runs` : parts.length ? `Filtered: ${esc(parts.join(' · '))} · ${filtered().length} runs` : `All ${RUNS.length} runs`;
+  $('#main').innerHTML = `<div class="pagehead"><h2>${esc(title)}</h2><p>${esc(about)}</p><span class="scope">${scope}</span></div>
     <div class="grid">${items.map(x => x.html).join('')}</div>`;
   for (const it of items) if (it.option) { const el = document.getElementById(`ch-${it.id}`); const c = echarts.init(el, null, { renderer: 'svg' }); c.setOption(it.option); charts.push(c); }
 }
-$('#title').textContent = `${S.name}`;
-$('#subtitle').textContent = `${day(S.start)} – ${day(S.end)} · ${MEMBERS.length} members · ${fmt(S.target)}-point target · ${S.gymCap} tickets`;
-$('#foot').textContent = `Data exported ${dt(D.exportedAt)} from the gym's database (read-only). Ticket plan: ${P.title}. Times in ${TZ}. The colours are a colour-blind-checked palette; every chart has a Table view.`;
-$('#pages').innerHTML = PAGES.map(([k, l]) => `<button type="button" data-page="${k}">${l}</button>`).join('');
-$('#slicers').innerHTML = filtersHtml();
+const go = () => { history.replaceState(null, '', hashOf()); render(); };
+fromHash(); chrome();
 document.addEventListener('click', e => {
-  const p = e.target.closest('[data-page]'); if (p) { page = p.dataset.page; history.replaceState(null, '', `#${page}`); render(); return; }
+  const sv = e.target.closest('[data-season]');
+  if (sv) { if (sv.dataset.season !== G.key) { Object.keys(F).forEach(k => (F[k] = '')); useSeason(sv.dataset.season); if (!PAGES().some(p => p[0] === page)) page = 'overview'; chrome(); go(); } return; }
+  const p = e.target.closest('[data-page]'); if (p) { page = p.dataset.page; go(); return; }
   if (e.target.closest('[data-reset]')) { Object.keys(F).forEach(k => (F[k] = '')); $('#slicers').innerHTML = filtersHtml(); render(); return; }
   const tv = e.target.closest('[data-tv]');
   if (tv) { const id = tv.dataset.tv, tb = document.getElementById(`tb-${id}`), box = document.getElementById(`ch-${id}-box`); const show = tb.hidden; tb.hidden = !show; if (box) box.hidden = show; tv.textContent = show ? 'Chart' : 'Table'; tv.setAttribute('aria-pressed', String(show)); if (!show) charts.forEach(c => c.resize()); return; }
@@ -460,7 +489,7 @@ $('#theme').addEventListener('click', () => {
   document.documentElement.dataset.theme = dark ? 'light' : 'dark'; render();
 });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
-addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h !== page && PAGES.some(p => p[0] === h)) { page = h; render(); } });
+addEventListener('hashchange', () => { if (location.hash === hashOf()) return; const was = G.key; fromHash(); if (G.key !== was) Object.keys(F).forEach(k => (F[k] = '')); chrome(); render(); });
 let wasNarrow = narrow();
 addEventListener('resize', () => { if (narrow() !== wasNarrow) { wasNarrow = narrow(); render(); } else charts.forEach(c => c.resize()); });
 render();
